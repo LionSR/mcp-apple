@@ -77,29 +77,126 @@ When installed as a desktop extension, you can configure the following settings 
 
 ## Available Tools
 
-### `mail_get_accounts`
+### Reading & Searching
+
+#### `mail_get_accounts`
 Get all configured email accounts.
 
-### `mail_get_mailboxes`
+#### `mail_get_mailboxes`
 Get mailbox hierarchy for a specific account.
 
-### `mail_get_unread`
-Get unread emails (with configurable limit).
+#### `mail_get_unread`
+Get unread emails across all mailboxes (with configurable limit).
 
-### `mail_search`
-Search emails by text content.
-
-### `mail_get_latest`
+#### `mail_get_latest`
 Get latest emails from a specific account.
 
-### `mail_send`
+#### `mail_read`
+Read a specific email by its numeric ID or message-ID. Returns full content including body text.
+
+**Parameters:**
+- `messageId` (required): The numeric ID or message-ID of the email
+
+**Note:** This tool searches through mailboxes to find the email. For large mailboxes, this may take time. See Task #32 for optimization plans.
+
+#### `mail_search`
+Quick search in priority mailboxes (Inbox, Sent) - limited scope for performance.
+
+#### `mail_search_inbox`
+Search emails in all inbox folders across accounts. Fast, focused search.
+
+**Parameters:**
+- `searchTerm` (required): Text to search for
+- `limit` (optional): Maximum results (default: 20)
+
+#### `mail_search_mailbox`
+Search emails in a specific mailbox (includes content search).
+
+**Parameters:**
+- `mailboxName` (required): Name of the mailbox to search
+- `searchTerm` (required): Text to search for
+- `accountName` (optional): Account name (searches all if not specified)
+- `limit` (optional): Maximum results (default: 20)
+
+#### `mail_search_by_flag`
+Search emails by flag color across all accounts.
+
+**Parameters:**
+- `flagIndex` (required): Flag color index
+  - `-1` = no flag
+  - `0` = red, `1` = orange, `2` = yellow, `3` = green, `4` = blue, `5` = purple, `6` = gray
+- `limit` (optional): Maximum results (default: 50)
+
+### Composing & Sending
+
+#### `mail_send`
 Send email from a specific account.
 
-### `mail_mark_read`
-Mark emails as read by ID.
+**Parameters:**
+- `to` (required): Recipient email address
+- `subject` (required): Email subject
+- `body` (required): Email body content
+- `from` (optional): Account name to send from
+- `cc` (optional): CC recipients
+- `bcc` (optional): BCC recipients
 
-### `mail_delete`
-Delete emails by ID.
+### Managing
+
+#### `mail_mark_read`
+Mark emails as read by their IDs.
+
+#### `mail_delete`
+Delete emails by their IDs.
+
+#### `mail_move`
+Move emails to a different mailbox by Message-ID.
+
+**Parameters:**
+- `messageIds` (required): Array of Message-IDs (GUIDs) to move
+- `targetMailbox` (required): Name of destination mailbox
+- `targetAccount` (optional): Name of destination account
+- `searchInboxOnly` (optional, default: false): When true, only searches INBOX mailboxes for performance
+
+**Performance Note:** When `searchInboxOnly=false` (default), this operation searches through ALL mailboxes in ALL accounts to find the source emails. If you have accounts with many mailboxes (e.g., 240+ folders), this can cause significant delays (10-30 seconds or more) even when moving emails from accounts with few mailboxes. Use `searchInboxOnly=true` for faster performance when you know emails are in INBOX folders.
+
+## Performance Considerations
+
+### Mail Operations Performance
+
+**Problem:** The `mail_move`, `mail_mark_read`, and `mail_delete` operations search through ALL mailboxes in ALL configured accounts to find emails by Message-ID. This means:
+
+- If you have one account with 240+ mailboxes (e.g., iCloud with extensive folder structure)
+- Even operations on emails in other accounts (e.g., moving an email in your "Work" account with only 10 folders)
+- Will still search through all 240+ mailboxes in the large account
+- This causes significant performance degradation and Mail.app may become unresponsive for 10-30+ seconds
+
+**Impact:**
+- Operations that should take 1-2 seconds can take 10-30+ seconds
+- Mail.app becomes unresponsive during the search (this is normal - JXA blocks user access while running)
+- The performance penalty applies to ALL accounts, not just the account with many mailboxes
+
+**Workarounds:**
+1. **For INBOX operations:** Use `searchInboxOnly: true` parameter with `mail_move` to search only INBOX folders (typically 2-5 mailboxes instead of 240+)
+2. **Future enhancement:** Consider adding a `sourceAccount` parameter to limit search scope to specific accounts
+
+**Example:**
+```javascript
+// Fast: Only searches INBOX folders across all accounts
+mail_move({
+  messageIds: ["<message-id@example.com>"],
+  targetMailbox: "Archive",
+  targetAccount: "Work",
+  searchInboxOnly: true  // Fast!
+})
+
+// Slow: Searches all 240+ mailboxes if you have large accounts
+mail_move({
+  messageIds: ["<message-id@example.com>"],
+  targetMailbox: "Archive",
+  targetAccount: "Work",
+  searchInboxOnly: false  // Default, but slow!
+})
+```
 
 ## Technical Details
 
