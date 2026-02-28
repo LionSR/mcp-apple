@@ -53,7 +53,7 @@ const MAIL_TOOLS: Tool[] = [
   },
   {
     name: "mail_get_unread",
-    description: "Get unread emails across all mailboxes",
+    description: "Get unread emails across all mailboxes, optionally filtered to a specific account",
     inputSchema: {
       type: "object",
       properties: {
@@ -61,6 +61,10 @@ const MAIL_TOOLS: Tool[] = [
           type: "number",
           description: "Maximum number of unread emails to retrieve",
           default: 20,
+        },
+        accountName: {
+          type: "string",
+          description: "Filter to a specific account name (e.g. 'iCloud'). If omitted, searches all accounts.",
         },
       },
     },
@@ -314,8 +318,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       case "mail_get_unread": {
         const validated = GetUnreadSchema.parse(args);
-        const { limit = 20 } = validated;
-        const emails = await mailJXA.getUnreadMails(limit);
+        const { limit = 20, accountName } = validated;
+        const emails = await mailJXA.getUnreadMails(limit, accountName);
 
         if (emails.length === 0) {
           return {

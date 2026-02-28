@@ -11,7 +11,8 @@ export const GetMailboxesSchema = z.object({
 
 // Message retrieval
 export const GetUnreadSchema = z.object({
-  limit: z.number().int().positive().max(100).default(20).optional()
+  limit: z.number().int().positive().max(100).default(20).optional(),
+  accountName: z.string().optional()
 });
 
 export const GetLatestSchema = z.object({
