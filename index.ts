@@ -236,6 +236,54 @@ const MAIL_TOOLS: Tool[] = [
       required: ["messageIds", "targetMailbox"],
     },
   },
+  {
+    name: "mail_bulk_manage",
+    description: "Search for emails in a source mailbox, move them to a target mailbox, and optionally delete old messages from the target. All done in one operation — no message IDs needed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sourceMailbox: {
+          type: "string",
+          description: "Path of the source mailbox (e.g. 'ASF/02_CommunityOverCode')",
+        },
+        searchTerm: {
+          type: "string",
+          description: "Text to match in subject or sender",
+        },
+        targetMailbox: {
+          type: "string",
+          description: "Path of the target mailbox (e.g. 'ASF/02_CommunityOverCode/Moderate')",
+        },
+        accountName: {
+          type: "string",
+          description: "Name of the email account",
+        },
+        deleteOlderThanDays: {
+          type: "number",
+          description: "Delete messages in the target mailbox older than this many days (optional)",
+        },
+      },
+      required: ["sourceMailbox", "searchTerm", "targetMailbox", "accountName"],
+    },
+  },
+  {
+    name: "mail_list_children",
+    description: "List child mailboxes (subfolders) of a given mailbox path. Uses direct path traversal — no enumeration timeout. Omit mailboxPath to list top-level mailboxes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountName: {
+          type: "string",
+          description: "Name of the email account",
+        },
+        mailboxPath: {
+          type: "string",
+          description: "Path to the parent mailbox (e.g. 'ASF/Projects'). Omit to list top-level mailboxes.",
+        },
+      },
+      required: ["accountName"],
+    },
+  },
 ];
 
 // Create server
@@ -469,6 +517,54 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           message += ` to ${targetMailbox}`;
         }
 
+        if (result.errors.length > 0) {
+          message += `\nErrors:\n${result.errors.join('\n')}`;
+        }
+
+        return {
+          content: [{ type: "text", text: message }],
+        };
+      }
+
+      case "mail_list_children": {
+        const { accountName, mailboxPath } = args as any;
+        const result = await mailJXA.listMailboxChildren(accountName, mailboxPath);
+
+        if ((result as any).error) {
+          return {
+            content: [{ type: "text", text: `Error: ${(result as any).error}` }],
+          };
+        }
+
+        if (result.children.length === 0) {
+          return {
+            content: [{ type: "text", text: `No subfolders found under ${result.path}` }],
+          };
+        }
+
+        const output = result.children.map((c: any) =>
+          `📁 ${c.name} (${c.messageCount} messages)`
+        ).join('\n');
+
+        return {
+          content: [{ type: "text", text: `Subfolders of ${result.path} (${result.children.length}):\n\n${output}` }],
+        };
+      }
+
+      case "mail_bulk_manage": {
+        const { sourceMailbox, searchTerm, targetMailbox, accountName, deleteOlderThanDays } = args as any;
+        const result = await mailJXA.bulkManage(
+          sourceMailbox,
+          searchTerm,
+          targetMailbox,
+          accountName,
+          deleteOlderThanDays
+        );
+
+        let message = `Moved ${result.moved} email(s) from ${sourceMailbox} to ${targetMailbox}`;
+        if (result.deleted > 0) {
+          message += `\nDeleted ${result.deleted} email(s) older than ${deleteOlderThanDays} days from ${targetMailbox}`;
+        }
         if (result.errors.length > 0) {
           message += `\nErrors:\n${result.errors.join('\n')}`;
         }

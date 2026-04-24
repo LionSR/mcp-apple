@@ -18,7 +18,7 @@ export type {
 } from './types.js';
 
 // Import account operations
-import { getAccounts, getMailboxHierarchy } from './mail-accounts.js';
+import { getAccounts, getMailboxHierarchy, listMailboxChildren } from './mail-accounts.js';
 
 // Import message operations
 import { getUnreadMails, getLatestMails } from './mail-messages.js';
@@ -27,13 +27,14 @@ import { getUnreadMails, getLatestMails } from './mail-messages.js';
 import { searchMails, searchInbox, searchInMailbox } from './mail-search.js';
 
 // Import mail operations
-import { sendMail, markAsRead, deleteEmails, moveEmails } from './mail-operations.js';
+import { sendMail, markAsRead, deleteEmails, moveEmails, bulkManage } from './mail-operations.js';
 
 // Export all functions
 export {
   // Account operations
   getAccounts,
   getMailboxHierarchy,
+  listMailboxChildren,
 
   // Message retrieval
   getUnreadMails,
@@ -48,13 +49,15 @@ export {
   sendMail,
   markAsRead,
   deleteEmails,
-  moveEmails
+  moveEmails,
+  bulkManage
 };
 
 // Default export for backward compatibility
 const mailJXA = {
   getAccounts,
   getMailboxHierarchy,
+  listMailboxChildren,
   getUnreadMails,
   searchMails,
   searchInbox,
@@ -63,7 +66,8 @@ const mailJXA = {
   sendMail,
   markAsRead,
   deleteEmails,
-  moveEmails
+  moveEmails,
+  bulkManage
 };
 
 export default mailJXA;

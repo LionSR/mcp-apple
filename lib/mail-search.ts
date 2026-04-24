@@ -2,7 +2,7 @@
  * Mail Search module - handle email search operations
  */
 
-import { runJXA, escapeJXAString } from './jxa-executor.js';
+import { runJXA, escapeJXAString, JXA_RESOLVE_MAILBOX_PATH } from './jxa-executor.js';
 import { EmailMessage } from './types.js';
 import { config } from './config.js';
 
@@ -212,6 +212,7 @@ export async function searchInMailbox(
   const contentPreviewLength = config.search.contentPreviewLength;
 
   return runJXA<EmailMessage[]>(`
+    ${JXA_RESOLVE_MAILBOX_PATH}
     var Mail = Application('Mail');
     var emails = [];
     var searchLower = "${escapedSearch}";
@@ -230,25 +231,16 @@ export async function searchInMailbox(
       // Search in specific account
       for (var i = 0; i < accounts.length; i++) {
         if (accounts[i].name() === targetAccountName) {
-          var mailboxes = accounts[i].mailboxes();
-          for (var j = 0; j < mailboxes.length; j++) {
-            if (mailboxes[j].name() === targetMailboxName) {
-              targetMailbox = mailboxes[j];
-              break;
-            }
-          }
+          targetMailbox = resolveMailboxPath(accounts[i], targetMailboxName);
           break;
         }
       }
     } else {
       // Search across all accounts
       for (var i = 0; i < accounts.length && !targetMailbox; i++) {
-        var mailboxes = accounts[i].mailboxes();
-        for (var j = 0; j < mailboxes.length; j++) {
-          if (mailboxes[j].name() === targetMailboxName) {
-            targetMailbox = mailboxes[j];
-            break;
-          }
+        targetMailbox = resolveMailboxPath(accounts[i], targetMailboxName);
+        if (targetMailbox) {
+          break;
         }
       }
     }
@@ -262,9 +254,8 @@ export async function searchInMailbox(
       var messages = targetMailbox.messages();
       var messageCount = messages.length;
 
-      // Check configured number of messages
-      var checkCount = Math.min(messagesPerSearch, messageCount);
-      var startIdx = Math.max(0, messageCount - checkCount);
+      // For targeted mailbox search, scan ALL messages (no artificial cap)
+      var startIdx = 0;
 
       for (var j = messageCount - 1; j >= startIdx && collected < maxEmails; j--) {
         try {
@@ -305,5 +296,5 @@ export async function searchInMailbox(
     } catch (e) {}
 
     return emails;
-  `);
+  `, { timeout: 120000 });
 }

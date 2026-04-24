@@ -2,7 +2,7 @@
  * Mail Accounts module - handle account operations
  */
 
-import { runJXA } from './jxa-executor.js';
+import { runJXA, escapeJXAString, JXA_RESOLVE_MAILBOX_PATH } from './jxa-executor.js';
 import { MailAccount, MailboxHierarchy, MailboxInfo } from './types.js';
 
 /**
@@ -157,4 +157,51 @@ export async function getMailboxHierarchy(accountName: string): Promise<MailboxH
 
     return { tree, roots, total: totalCount };
   `, { timeout: 60000 }); // 60 second timeout for large mailbox sets
+}
+
+/**
+ * List child mailboxes of a given mailbox path (or top-level if no path given).
+ * Uses direct path traversal — no enumeration.
+ */
+export async function listMailboxChildren(
+  accountName: string,
+  mailboxPath?: string
+): Promise<{ path: string; children: { name: string; messageCount: number }[] }> {
+  const escapedAccount = escapeJXAString(accountName);
+  const escapedPath = mailboxPath ? escapeJXAString(mailboxPath) : '';
+
+  return runJXA<{ path: string; children: { name: string; messageCount: number }[] }>(`
+    ${JXA_RESOLVE_MAILBOX_PATH}
+    var Mail = Application('Mail');
+    var acct = null;
+    var accounts = Mail.accounts();
+    for (var i = 0; i < accounts.length; i++) {
+      if (accounts[i].name() === "${escapedAccount}") {
+        acct = accounts[i];
+        break;
+      }
+    }
+    if (!acct) {
+      return { path: "${escapedPath}" || "(root)", children: [], error: "Account not found" };
+    }
+
+    var parent = "${escapedPath}" ? resolveMailboxPath(acct, "${escapedPath}") : acct;
+    if (!parent) {
+      return { path: "${escapedPath}", children: [], error: "Mailbox path not found" };
+    }
+
+    var kids = parent.mailboxes();
+    var result = [];
+    for (var i = 0; i < kids.length; i++) {
+      try {
+        var name = kids[i].name();
+        var count = 0;
+        try { count = kids[i].messages().length; } catch(e) {}
+        result.push({ name: name, messageCount: count });
+      } catch(e) {}
+    }
+    result.sort(function(a, b) { return a.name.localeCompare(b.name); });
+
+    return { path: "${escapedPath}" || "(root)", children: result };
+  `, { timeout: 30000 });
 }
