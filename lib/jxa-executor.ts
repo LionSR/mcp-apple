@@ -5,6 +5,7 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
+import { config } from './config.js';
 import { JXAError } from './types.js';
 
 const execAsync = promisify(exec);
@@ -21,7 +22,7 @@ export async function runJXA<T = any>(
   code: string,
   options: JXAExecutorOptions = {}
 ): Promise<T> {
-  const { timeout = 30000, maxBuffer = 20 * 1024 * 1024 } = options;
+  const { timeout = config.performance.jxaTimeout, maxBuffer = 20 * 1024 * 1024 } = options;
 
   const wrappedCode = `
     ObjC.import('stdlib');
@@ -79,3 +80,25 @@ export async function runJXA<T = any>(
 export function escapeJXAString(str: string): string {
   return str.replace(/"/g, '\\"').replace(/`/g, '\\`');
 }
+
+/**
+ * JXA code snippet to resolve a nested mailbox path like "ASF/02_CommunityOverCode/Moderate"
+ * by walking the folder hierarchy using .mailboxes.byName() — NO enumeration needed.
+ * Inject this into JXA code blocks, then call: resolveMailboxPath(account, pathString)
+ */
+export const JXA_RESOLVE_MAILBOX_PATH = `
+  function resolveMailboxPath(account, pathStr) {
+    var parts = pathStr.split('/');
+    var current = account;
+    for (var i = 0; i < parts.length; i++) {
+      try {
+        current = current.mailboxes.byName(parts[i]);
+        // Force evaluation to check it exists
+        current.name();
+      } catch (e) {
+        return null;
+      }
+    }
+    return current;
+  }
+`;

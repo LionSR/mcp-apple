@@ -2,7 +2,8 @@
  * Mail Operations module - handle email operations (send, mark, delete, move)
  */
 
-import { runJXA, escapeJXAString } from './jxa-executor.js';
+import { runJXA, escapeJXAString, JXA_RESOLVE_MAILBOX_PATH } from './jxa-executor.js';
+import { config } from './config.js';
 import { SendMailOptions, MoveEmailResult } from './types.js';
 
 /**
@@ -167,6 +168,7 @@ export async function moveEmails(
   const escapedAccount = targetAccount ? escapeJXAString(targetAccount) : null;
 
   return runJXA<MoveEmailResult>(`
+    ${JXA_RESOLVE_MAILBOX_PATH}
     const Mail = Application('Mail');
     let movedCount = 0;
     const errors = [];
@@ -182,22 +184,16 @@ export async function moveEmails(
       const accounts = Mail.accounts();
       for (let i = 0; i < accounts.length; i++) {
         if (accounts[i].name() === destAccountName) {
-          const mailboxes = accounts[i].mailboxes();
-          for (let j = 0; j < mailboxes.length; j++) {
-            if (mailboxes[j].name() === destMailboxName) {
-              targetMbox = mailboxes[j];
-              break;
-            }
-          }
+          targetMbox = resolveMailboxPath(accounts[i], destMailboxName);
           break;
         }
       }
     } else {
       // Search all mailboxes
-      const allMailboxes = Mail.mailboxes();
-      for (let i = 0; i < allMailboxes.length; i++) {
-        if (allMailboxes[i].name() === destMailboxName) {
-          targetMbox = allMailboxes[i];
+      const accounts = Mail.accounts();
+      for (let i = 0; i < accounts.length; i++) {
+        targetMbox = resolveMailboxPath(accounts[i], destMailboxName);
+        if (targetMbox) {
           break;
         }
       }
@@ -249,4 +245,103 @@ export async function moveEmails(
 
     return { moved: movedCount, errors: errors };
   `);
+}
+
+/**
+ * Bulk manage: search in a source mailbox, move matches to a target mailbox,
+ * then delete old messages from the target. All in one JXA call — no IDs needed.
+ */
+export async function bulkManage(
+  sourceMailbox: string,
+  searchTerm: string,
+  targetMailbox: string,
+  accountName: string,
+  deleteOlderThanDays?: number
+): Promise<{ moved: number; deleted: number; errors: string[] }> {
+  const escapedSearch = escapeJXAString(searchTerm.toLowerCase());
+  const escapedSource = escapeJXAString(sourceMailbox);
+  const escapedTarget = escapeJXAString(targetMailbox);
+  const escapedAccount = escapeJXAString(accountName);
+
+  return runJXA<{ moved: number; deleted: number; errors: string[] }>(`
+    ${JXA_RESOLVE_MAILBOX_PATH}
+    var Mail = Application('Mail');
+    var movedCount = 0;
+    var deletedCount = 0;
+    var errors = [];
+    var searchLower = "${escapedSearch}";
+
+    // Find the account
+    var acct = null;
+    var accounts = Mail.accounts();
+    for (var i = 0; i < accounts.length; i++) {
+      if (accounts[i].name() === "${escapedAccount}") {
+        acct = accounts[i];
+        break;
+      }
+    }
+    if (!acct) {
+      return { moved: 0, deleted: 0, errors: ["Account '${escapedAccount}' not found"] };
+    }
+
+    // Resolve source and target mailboxes
+    var srcBox = resolveMailboxPath(acct, "${escapedSource}");
+    var tgtBox = resolveMailboxPath(acct, "${escapedTarget}");
+
+    if (!srcBox) {
+      return { moved: 0, deleted: 0, errors: ["Source mailbox '${escapedSource}' not found"] };
+    }
+    if (!tgtBox) {
+      return { moved: 0, deleted: 0, errors: ["Target mailbox '${escapedTarget}' not found"] };
+    }
+
+    // Step 1: Find matching messages in source and move to target
+    try {
+      var srcMessages = srcBox.messages();
+      var toMove = [];
+      for (var i = 0; i < srcMessages.length; i++) {
+        try {
+          var msg = srcMessages[i];
+          var subject = (msg.subject() || '').toLowerCase();
+          var sender = (msg.sender() || '').toString().toLowerCase();
+          if (subject.includes(searchLower) || sender.includes(searchLower)) {
+            toMove.push(msg);
+          }
+        } catch(e) {}
+      }
+      // Move in reverse order to avoid index shifting issues
+      for (var i = toMove.length - 1; i >= 0; i--) {
+        try {
+          Mail.move(toMove[i], { to: tgtBox });
+          movedCount++;
+        } catch(e) {
+          errors.push("Move failed: " + e.toString());
+        }
+      }
+    } catch(e) {
+      errors.push("Source scan failed: " + e.toString());
+    }
+
+    // Step 2: Delete old messages from target (if requested)
+    ${deleteOlderThanDays !== undefined ? `
+    try {
+      var cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - ${deleteOlderThanDays});
+      var tgtMessages = tgtBox.messages();
+      for (var i = tgtMessages.length - 1; i >= 0; i--) {
+        try {
+          var msg = tgtMessages[i];
+          if (msg.dateReceived() < cutoff) {
+            msg.delete();
+            deletedCount++;
+          }
+        } catch(e) {}
+      }
+    } catch(e) {
+      errors.push("Delete scan failed: " + e.toString());
+    }
+    ` : ''}
+
+    return { moved: movedCount, deleted: deletedCount, errors: errors };
+  `, { timeout: 120000 });
 }
